@@ -1148,8 +1148,10 @@ public sealed class DashboardForm : Form
                 ? $"{gt} °C"
                 : (telemetry?.GamingWmiAvailable == true ? Strings.GpuSleep : Strings.Unknown);
             ovGpuTemp.ForeColor = telemetry?.GpuTempC is int ? DarkTheme.ThermalColor(telemetry.GpuTempC, DarkTheme.TextPrimary) : DarkTheme.TextSecondary;
-            ovGpuSub.Text = $"{Strings.FanLabel}: {StatusText.Rpm(telemetry?.GpuFanRpm)}  ·  {Strings.ModeLabel}: {StatusText.FanModeName(settings.FanMode)}";
-            ovGpuBar.Value = telemetry?.GpuTempC is int gTemp ? Math.Clamp(gTemp, 0, 100) : 0;
+            ovGpuSub.Text = telemetry?.GpuUsagePercent is int gpuPct
+                ? $"{Strings.UsageLabel}: {StatusText.Percent(gpuPct)}  ·  {Strings.FanLabel}: {StatusText.Rpm(telemetry?.GpuFanRpm)}"
+                : $"{Strings.FanLabel}: {StatusText.Rpm(telemetry?.GpuFanRpm)}  ·  {Strings.ModeLabel}: {StatusText.FanModeName(settings.FanMode)}";
+            ovGpuBar.Value = telemetry?.GpuUsagePercent ?? (telemetry?.GpuTempC is int gTemp ? Math.Clamp(gTemp, 0, 100) : 0);
             ovGpuBar.FillColor = DarkTheme.ThermalColor(telemetry?.GpuTempC, DarkTheme.Violet);
 
             ovRamVal.Text = StatusText.Percent(telemetry?.RamUsagePercent);

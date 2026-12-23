@@ -14,22 +14,26 @@ public sealed record SystemTelemetry(
     double? RamTotalGb,
     int? RamUsagePercent,
     bool GamingWmiAvailable,
-    bool LcdOverdriveSupported = true);
+    bool LcdOverdriveSupported = true,
+    int? GpuUsagePercent = null,
+    double? GpuPowerWatts = null);
 
 public interface ISystemTelemetrySource
 {
     SystemTelemetry Read();
 }
 
-/// <summary>CPU/GPU sıcaklık &amp; fan RPM (AcerGamingFunction) ile CPU/RAM kullanımını okur. İstisna atmaz.</summary>
+/// <summary>CPU/GPU sıcaklık &amp; fan RPM (AcerGamingFunction + NVIDIA NVML) ile CPU/RAM kullanımını okur. İstisna atmaz.</summary>
 public sealed class WmiSystemTelemetrySource : ISystemTelemetrySource
 {
-    // Acer Nitro 5 AN515-58 GetGamingSysInfo sorgu kodları (wmi.log ile doğrulandı)
+    // Acer Nitro 5 AN515-58 GetGamingSysInfo sorgu kodları
     private const uint QueryCpuTemp = 0x0101;
     private const uint QueryCpuFanRpm = 0x0201;
+    private const uint QueryGpuTempAlt = 0x0A01;
     private const uint QueryGpuTemp = 0x0501;
     private const uint QueryGpuFanRpm = 0x0601;
 
+    private readonly NvmlGpuMonitor nvml = new();
     private ulong prevIdle, prevKernel, prevUser;
     private bool hasPrevCpu;
     private bool? lcdOverdriveSupported;
@@ -45,7 +49,8 @@ public sealed class WmiSystemTelemetrySource : ISystemTelemetrySource
             wmiAvailable = true;
             cpuTemp = FanCodec.DecodeTemperatureC(QuerySysInfo(instance, QueryCpuTemp));
             cpuRpm = FanCodec.DecodeRpm(QuerySysInfo(instance, QueryCpuFanRpm));
-            gpuTemp = FanCodec.DecodeTemperatureC(QuerySysInfo(instance, QueryGpuTemp));
+            gpuTemp = FanCodec.DecodeTemperatureC(QuerySysInfo(instance, QueryGpuTempAlt))
+                ?? FanCodec.DecodeTemperatureC(QuerySysInfo(instance, QueryGpuTemp));
             gpuRpm = FanCodec.DecodeRpm(QuerySysInfo(instance, QueryGpuFanRpm));
             lcdOverdriveSupported ??= ProbeMiscSupported(instance, MiscSettingCodec.LcdOverdriveIndex);
         }
@@ -54,6 +59,8 @@ public sealed class WmiSystemTelemetrySource : ISystemTelemetrySource
             // Yönetici yetkisi yoksa veya WMI yanıt vermediyse diğer telemetri yine de okunur.
         }
 
+        var gpu = nvml.TryRead();
+        gpuTemp ??= gpu?.TempC;
         cpuTemp ??= ReadAcpiThermalFallback();
 
         var cpuUsage = ReadCpuUsagePercent();
@@ -61,7 +68,7 @@ public sealed class WmiSystemTelemetrySource : ISystemTelemetrySource
 
         return new SystemTelemetry(
             cpuTemp, gpuTemp, cpuRpm, gpuRpm, cpuUsage, ramUsed, ramTotal, ramPct,
-            wmiAvailable, lcdOverdriveSupported ?? true);
+            wmiAvailable, lcdOverdriveSupported ?? true, gpu?.UsagePercent, gpu?.PowerWatts);
     }
 
     private static bool ProbeMiscSupported(ManagementObject instance, byte index)
